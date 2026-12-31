@@ -110,7 +110,11 @@ public class MediaService {
      */
     @Transactional
     public UploadUrlResponse requestUploadUrl(UploadUrlRequest request, String clientIp) {
-        if (!rateLimiter.tryAcquire("upload:" + clientIp, props.ratelimit().uploadRequestsPerMinute())) {
+        // W1: everyone on a venue's Wi-Fi shares one address, so the address only has a high ceiling.
+        // The normal limit follows the guest, or the address when there is no membership.
+        String uploader = request.membershipId() != null ? "guest:" + request.membershipId() : clientIp;
+        if (!rateLimiter.tryAcquire("upload-address:" + clientIp, props.ratelimit().uploadRequestsPerMinutePerAddress())
+                || !rateLimiter.tryAcquire("upload:" + uploader, props.ratelimit().uploadRequestsPerMinute())) {
             throw new TooManyRequestsException("Too many uploads. Please slow down.");
         }
 

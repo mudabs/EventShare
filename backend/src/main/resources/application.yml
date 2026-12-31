@@ -151,9 +151,12 @@ eventshare:
     batch-size: ${MEDIA_PROCESSING_BATCH_SIZE:3}
     stale-after-seconds: ${MEDIA_PROCESSING_STALE_SECONDS:300}
   ratelimit:
-    # Simple in-process limiter (per client IP). For multi-instance, back this with Redis.
+    # Simple in-process limiter. For multi-instance, back this with Redis.
+    # upload-requests-per-minute is for each guest. A venue's Wi-Fi puts every guest behind
+    # one address, so the two limits per address must be high enough for a whole wedding.
     upload-requests-per-minute: 60
-    join-requests-per-minute: 30
+    upload-requests-per-minute-per-address: 3000
+    join-requests-per-minute: 600
 
 logging:
   pattern:

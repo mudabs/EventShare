@@ -237,3 +237,16 @@ remains the security boundary. Deleted demo uploads still consume that reset's a
 preventing upload/delete loops. The nightly reset remains the reset boundary. Alternative
 considered: relying on the unlimited demo plan or counting recent timestamps, both of which
 either bypass the intended cap or make the limit unreliable after a reset.
+
+## ADR-020: Upload limits follow the guest, with a ceiling per address
+
+Status. Accepted 2026-12-30. Context. A load test played a 466-guest wedding on one Wi-Fi. The
+limits of 30 joins and 60 uploads a minute per IP address let in 86 guests and 604 of 8,000
+photos, because a venue's Wi-Fi puts every guest behind one address. Decision. Uploads are
+limited per membership id (60 a minute), with a ceiling of 3,000 a minute per address. A guest
+has no identity before joining, so joins stay limited per address, at 600 a minute.
+Consequences. One address can now send more requests, but plan quotas, the membership check and
+the demo guardrails still bound what those requests can store. A made-up membership id gets its
+own counter but is rejected by the membership check, and it still counts toward the address
+ceiling. Alternative considered: only raising the per-address limits, which would let one guest
+use the allowance of a whole wedding.

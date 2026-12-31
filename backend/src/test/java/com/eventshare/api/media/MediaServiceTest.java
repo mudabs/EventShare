@@ -6,6 +6,7 @@ import com.eventshare.api.common.error.ForbiddenException;
 import com.eventshare.api.common.error.QuotaExceededException;
 import com.eventshare.api.common.error.TooManyRequestsException;
 import com.eventshare.api.common.error.UploadRejectedException;
+import com.eventshare.api.common.util.RateLimiter;
 import com.eventshare.api.config.AppProperties;
 import com.eventshare.api.demo.DemoGuard;
 import com.eventshare.api.event.Event;
@@ -62,7 +63,7 @@ class MediaServiceTest {
     @Mock EventMembershipRepository memberships;
     @Mock R2StorageService storage;
     @Mock AuditService audit;
-    @Mock com.eventshare.api.common.util.RateLimiter rateLimiter;
+    @Mock RateLimiter rateLimiter;
     @Mock UserRepository users;
     @Mock PlanLimitService planLimits;
     @Mock DemoGuard demoGuard;
@@ -77,7 +78,7 @@ class MediaServiceTest {
                 new AppProperties.R2("http://r2", "auto", "k", "s", "bucket", 900, 3600),
                 new AppProperties.Media(1000L, "image/jpeg,video/mp4"),
                 new AppProperties.Processing(true, 600, "00:00:01.000", 3, 300),
-                new AppProperties.RateLimit(60, 30));
+                new AppProperties.RateLimit(60, 3000, 600));
     }
 
     private Event activeEvent(boolean autoApprove) {
@@ -125,6 +126,31 @@ class MediaServiceTest {
                 "CODE123456", "x.jpg", "image/jpeg", 10L, "Guest", null);
         assertThatThrownBy(() -> service.requestUploadUrl(request, "203.0.113.1"))
                 .isInstanceOf(TooManyRequestsException.class);
+    }
+
+    // ---- W1: guests on one Wi-Fi share an address but not an upload limit ----
+
+    @Test
+    void guestsOnOneWifiEachGetTheirOwnUploadLimit() {
+        Event event = activeEvent(true);
+        when(events.findByInviteCodeAndDeletedAtIsNull("CODE123456")).thenReturn(Optional.of(event));
+        when(memberships.findByIdAndEventIdAndStatus(any(), eq(event.getId()), eq(MembershipStatus.ACTIVE)))
+                .thenReturn(Optional.of(new EventMembership()));
+        when(storage.presignUpload(anyString(), anyString(), anyLong())).thenReturn("https://r2.example/put");
+        service = new MediaService(media, events, memberships, storage, audit, new RateLimiter(), props(),
+                new SimpleMeterRegistry(), users, planLimits, demoGuard);
+        UploadUrlRequest first = new UploadUrlRequest(
+                "CODE123456", "a.jpg", "image/jpeg", 100L, "First", UUID.randomUUID());
+        UploadUrlRequest second = new UploadUrlRequest(
+                "CODE123456", "b.jpg", "image/jpeg", 100L, "Second", UUID.randomUUID());
+
+        assertThatThrownBy(() -> {
+            for (int i = 0; i < 121; i++) { // more than two minutes' worth, in case the clock minute turns over
+                service.requestUploadUrl(first, "203.0.113.1");
+            }
+        }).isInstanceOf(TooManyRequestsException.class);
+
+        assertThat(service.requestUploadUrl(second, "203.0.113.1").uploadUrl()).isEqualTo("https://r2.example/put");
     }
 
     @Test

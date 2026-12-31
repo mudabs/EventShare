@@ -3,6 +3,8 @@ package com.eventshare.api.media.processing;
 import com.eventshare.api.config.AppProperties;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.event.ContextClosedEvent;
+import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 import org.springframework.scheduling.annotation.Scheduled;
 
@@ -21,6 +23,9 @@ import java.util.UUID;
  * {@code fixedDelay} still prevents overlapping polls within one instance.
  * Processing is sequential to keep memory bounded on small hosts (a video invokes ffmpeg, which spawns a subprocess); raise
  * {@code batch-size} or introduce an executor if you scale the box up.
+ *
+ * <p>W2: each poll works until the queue is empty, so the poll interval is only the wait
+ * before looking at an empty queue again. The nightly jobs share this thread, so they wait too.
  */
 @Component
 public class MediaProcessingScheduler {
@@ -32,6 +37,7 @@ public class MediaProcessingScheduler {
     private final boolean enabled;
     private final int batchSize;
     private final Duration staleAfter;
+    private volatile boolean stopping;
 
     public MediaProcessingScheduler(MediaWorkQueue workQueue,
                                     MediaProcessingService processor,
@@ -51,14 +57,23 @@ public class MediaProcessingScheduler {
             return;
         }
         try {
-            Instant staleCutoff = Instant.now().minus(staleAfter);
-            List<UUID> claimed = workQueue.claim(batchSize, staleCutoff);
-            for (UUID mediaId : claimed) {
-                processor.process(mediaId);
-            }
+            List<UUID> claimed;
+            do {
+                Instant staleCutoff = Instant.now().minus(staleAfter);
+                claimed = workQueue.claim(batchSize, staleCutoff);
+                for (UUID mediaId : claimed) {
+                    processor.process(mediaId);
+                }
+            } while (!claimed.isEmpty() && !stopping);
         } catch (Exception e) {
             // Never let a poll failure kill the scheduler; the next tick retries.
             log.error("Media processing poll failed: {}", e.getMessage(), e);
         }
+    }
+
+    /** On a deploy, finish the current batch and leave the rest of the queue for the next start. */
+    @EventListener(ContextClosedEvent.class)
+    void stop() {
+        stopping = true;
     }
 }
