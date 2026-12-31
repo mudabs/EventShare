@@ -46,5 +46,14 @@ public record AppProperties(
             long staleAfterSeconds
     ) {}
 
-    public record RateLimit(int uploadRequestsPerMinute, int joinRequestsPerMinute) {}
+    /**
+     * @param uploadRequestsPerMinute           for each guest (or each address without a membership)
+     * @param uploadRequestsPerMinutePerAddress for everyone behind one address, such as a venue's Wi-Fi
+     * @param joinRequestsPerMinute             for each address, because a guest has no identity before joining
+     */
+    public record RateLimit(
+            int uploadRequestsPerMinute,
+            int uploadRequestsPerMinutePerAddress,
+            int joinRequestsPerMinute
+    ) {}
 }
